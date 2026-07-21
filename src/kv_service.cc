@@ -72,8 +72,20 @@ void KVService::get(const RpcRequest& request, RpcResponse* response) {
     //     —— 读路径会改变内部状态:BlockCache 填入、TableCache 打开文件,
     //        还有布隆过滤器/缓存命中统计。"逻辑只读"≠"物理只读"。
     // ===================================================================
-    getResp.set_status(kvrpc::IO_ERROR);
-    getResp.set_error_msg("TODO #1 not implemented: call db_->Get and map status");
+    // getResp.set_status(kvrpc::IO_ERROR);
+    // getResp.set_error_msg("TODO #1 not implemented: call db_->Get and map status");
+    std::string value;
+    kv::Status s = db_->Get(getReq.key(), &value);
+    if (s.ok()) {
+        getResp.set_status(kvrpc::OK);
+        getResp.set_value(value);
+    } else if (s.IsNotFound()) {
+        getResp.set_status(kvrpc::NOT_FOUND);
+        getResp.set_error_msg(s.ToString());
+    } else {
+        getResp.set_status(kvrpc::IO_ERROR);
+        getResp.set_error_msg(s.ToString());
+    }
     finish(response, getResp);
 }
 
@@ -108,8 +120,15 @@ void KVService::put(const RpcRequest& request, RpcResponse* response) {
     //     写满 write_buffer_size 触发切 imm_,可能等后台 flush(MakeRoomForWrite)。
     //     这些都是 Week 3 已经做过的内容,串起来讲就是完整写路径。
     // =================================================================
-    putResp.set_status(kvrpc::IO_ERROR);
-    putResp.set_error_msg("TODO #2 not implemented: call db_->Put and map status");
+    // putResp.set_status(kvrpc::IO_ERROR);
+    // putResp.set_error_msg("TODO #2 not implemented: call db_->Put and map status");
+    kv::Status s = db_->Put(putReq.key(), putReq.value());
+    if (s.ok()) {
+        putResp.set_status(kvrpc::OK);
+    } else {
+        putResp.set_status(kvrpc::IO_ERROR);
+        putResp.set_error_msg(s.ToString());
+    }
     finish(response, putResp);
 }
 
@@ -146,8 +165,15 @@ void KVService::del(const RpcRequest& request, RpcResponse* response) {
     //     —— delete 是 C++ 关键字;RPC 方法名只是 registerMethod 的字符串,
     //        与 C++ 符号解耦。
     // =================================================================
-    delResp.set_status(kvrpc::IO_ERROR);
-    delResp.set_error_msg("TODO #3 not implemented: call db_->Delete and map status");
+    // delResp.set_status(kvrpc::IO_ERROR);
+    // delResp.set_error_msg("TODO #3 not implemented: call db_->Delete and map status");
+    kv::Status s = db_->Delete(delReq.key());
+    if (s.ok()) {
+        delResp.set_status(kvrpc::OK);
+    } else {
+        delResp.set_status(kvrpc::IO_ERROR);
+        delResp.set_error_msg(s.ToString());
+    }
     finish(response, delResp);
 }
 

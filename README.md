@@ -2,13 +2,13 @@
 
 > 两个自研轮子拼成一个服务:自研 LSM-Tree KV 存储引擎 + 自研 RPC 框架,联动的远程 KV 服务。
 
-[![e2e](https://img.shields.io/badge/e2e-8%2F8%20passing-brightgreen)]() [![build](https://img.shields.io/badge/build-Debug%20required-yellow)]() [![submodules](https://img.shields.io/badge/submodules-2-blue)]()
+[[e2e](https://img.shields.io/badge/e2e-8%2F8%20passing-brightgreen)]() [[build](https://img.shields.io/badge/build-Debug%20required-yellow)]() [[submodules](https://img.shields.io/badge/submodules-2-blue)]()
 
 仓库以 git submodule 引用两个上游工程,**不复制**任何源码:
 
 | Submodule | 仓库 | 作用 |
 |-----------|------|------|
-| `third_party/rpc_framework` | [FSSLI/rpc_framework](https://github.com/FSSLI/rpc_framework) | 18B 自定义协议头 + protobuf + CRC32 + EventLoop,单核 48,765 QPS、p99 382μs |
+| `third_party/rpc_framework` | [FSSLI/rpc_framework](https://github.com/FSSLI/rpc_framework) | 18B 自定义协议头 + protobuf + CRC32 + EventLoop,单核 48,765 QPS、p99 382μs(echo 压测) |
 | `third_party/kv_engine`     | [FSSLI/kv_engine](https://github.com/FSSLI/kv_engine)     | LSM-Tree,BlockCache / 双 MemTable 异步刷盘 / 自动 Compaction / 布隆过滤器 |
 
 ## 架构
@@ -80,20 +80,24 @@ make -j$(nproc) && ctest --output-on-failure
 ```
 === kv_rpc benchmark ===
 server 127.0.0.1:9001 | threads 8 | duration 10s | keys 10000 | value 128B | read:write = 90:10
-[load] 10000 puts in 1.23s -> 8130 ops/s
 [run] 10.00s
-  Get   : 145231 ops | 14523 ops/s | avg 61us | p50 58us | p99 132us | p999 240us | err 0
-  Put   :  16137 ops |  1613 ops/s | avg 88us | p50 80us | p99 210us | p999 400us | err 0
-[overall] 161368 ops | 16136 ops/s | errors 0
-[summary] get_qps=14523 get_p50=58us get_p99=132us put_qps=1613 put_p50=80us put_p99=210us total_qps=16136
+  Get  :    30395 ops |     3039 ops/s | avg   2156 us | p50   1856 us | p99   7861 us | p999  11161 us | err 0
+  Put  :     3486 ops |      348 ops/s | avg   4132 us | p50   3780 us | p99  10152 us | p999  15241 us | err 0
+[overall] 33881 ops | 3387 ops/s | errors 0 (0.00%)
+[summary] get_qps=3039 get_p50=1856us get_p99=7861us put_qps=348 put_p50=3780us put_p99=10152us total_qps=3387
 ```
 
-### 数字(填你自己的)
+### 数字
 
 | 来源 | 场景 | 工具 | 线程 | Get QPS | Get p50 | Get p99 | Put QPS | Put p50 | Put p99 |
 |------|------|------|------|---------|---------|---------|---------|---------|---------|
-| 引擎本地 | 1 万 key, 128B, 90% 读 | `bench_kv` | 4 | _填_ | _填_ | _填_ | _填_ | _填_ | _填_ |
-| RPC 远程(loopback) | 同上 | `bench_kv_client` | _填_ | _填_ | _填_ | _填_ | _填_ | _填_ | _填_ |
+| 引擎本地 | 1 万 key, 128B, sync=1, 读写分开测 | `bench_kv` | 1 | 1,129,720 | 0.58us | 10.4us | 533 | 1495us | 5254us |
+| RPC 远程(loopback) | 1 万 key, 128B, 90% 读 | `bench_kv_client` | 8 | 3,039 | 1856us | 7861us | 348 | 3780us | 10152us |
+
+> **口径说明**:
+> - 两行数据**不同口径、不能直接比快慢**:引擎本地是**单线程、读写分开**(`fillrandom` / `readrandom`),RPC 远程是 **8 线程、90% 读混合**;引擎本地是全新 DB(纯 memtable 命中),RPC 远程跑完 load 阶段已触发 flush 落盘,读走 memtable + L0 SST + BlockCache 混合路径。
+> - **Put**:两行都 ~350-530 QPS、p99 毫秒级——瓶颈一致指向 **WAL 每次写 fsync**(`sync=1`),网络层对 Put 几乎不增加开销,引擎的 fsync-bound 特性贯穿到远程调用。
+> - **Get**:引擎本地 p50 0.58us(纯 memtable 微秒级),RPC 远程 p50 1856us——**网络 + 协议编解码 + protobuf 序列化占了约 99.9% 的延迟**,这正是「量化网络开销」想看到的结论:单机引擎足够快,远程服务的吞吐天花板在网络栈,不在存储引擎。
 
 > 1 行 WSL 复现:`./bench_kv_client 127.0.0.1 9001 8 10 10000 128 90`,把 `[summary]` 那一行贴过来。
 
@@ -114,13 +118,13 @@ cd kv_rpc
 sudo apt install -y protobuf-compiler libprotobuf-dev
 ```
 
-> 与 `rpc_framework` 仓库里 `rpc_service.pb.cc` 同版本(protoc 3.12.4)对齐——你 WSL 上就是 3.12.4,直接 `apt install` 即可。
+> 与 `rpc_framework` 仓库里 `rpc_service.pb.cc` 同版本(protoc 3.12.4)对齐——直接 `apt install` 即可。
 
 ### 3. 编译
 
 ```bash
 mkdir build && cd build
-cmake .. -DCMAKE_BUILD_TYPE=Debug   # 测试必须 Debug,见 7.20 教训
+cmake .. -DCMAKE_BUILD_TYPE=Debug   # 测试必须 Debug,Release 的 -DNDEBUG 禁 assert 会假绿
 make -j$(nproc)
 ```
 
@@ -164,18 +168,18 @@ kv_rpc/
 
 ## 面试话术
 
-> 基于自研 RPC 框架(18B 自定义协议头 + protobuf 序列化 + CRC32 校验,单核实测 48,765 QPS、p99 382μs)与自研 LSM-Tree KV 存储引擎(BlockCache / 双 MemTable 异步刷盘 / 自动 Compaction / 布隆过滤器),设计并实现远程 KV 服务:
+> 基于自研 RPC 框架(18B 自定义协议头 + protobuf 序列化 + CRC32 校验,单核 echo 压测 48,765 QPS、p99 382μs)与自研 LSM-Tree KV 存储引擎(BlockCache / 双 MemTable 异步刷盘 / 自动 Compaction / 布隆过滤器),设计并实现远程 KV 服务:
 > - 定义 Get/Put/Delete protobuf 接口,设计**传输层 × 业务层双层错误模型**(框架 `success` 与业务 `status` 正交,NotFound 归业务语义);
 > - 服务层无状态,依托引擎内置并发控制(互斥锁 + 双条件变量)支撑多客户端并发读写,4 客户端并发 e2e 全绿;
 > - 端到端冒烟覆盖批量读写、覆盖写、tombstone 删除、100KB 大 value 与并发场景;
-> - 网络压测 Get/Put 分开统计 QPS 与 p50/p99,对比引擎本地数字量化网络 + 序列化开销占比。
+> - 网络压测 Get/Put 分开统计 QPS 与 p50/p99,对比引擎本地数字量化网络 + 序列化开销占比(本地 Get p50 0.58us vs 远程 1856us,网络栈占 99.9% 延迟)。
 
 ## 面试考点(自检)
 
 1. **为什么不用 gRPC 自己造轮子?**——学习项目:自己实现协议头(粘包处理)、编解码、连接管理、服务分发,每个决策亲手做过;gRPC 是黑盒。代价:生态、HTTP/2 流控等没有。
 2. **NotFound 为什么不是 RPC 失败?**——双层错误模型,见上。
 3. **Delete 不存在的 key 为什么返回 OK?**——LSM tombstone,存在性只在 Get 暴露,真正清理由 Compaction 完成。
-4. **服务层需要加锁吗?**——不需要:无状态薄层 + KVDB 内部自带锁(Week 3 那套),这是「存储引擎线程安全」设计的红利。
+4. **服务层需要加锁吗?**——不需要:无状态薄层 + KVDB 内部自带锁,这是「存储引擎线程安全」设计的红利。
 5. **单机到分布式还差什么?**——框架已有 `MemoryRegistry` + `ConsistentHash`,按 key 哈希分片到多节点即可演进。
 6. **大 value 边界?**——codec `body_len` 上限 10MB(`kMaxBodyLen`,防 DoS),e2e 用 100KB 验证过。
 7. **服务层为什么头文件前向声明 KVDB?**——引擎内部头文件链(memtable → skiplist ...)不传染到 RPC 侧,引擎内部改动不触发服务层重编译。
@@ -193,4 +197,4 @@ kv_rpc/
 
 ## 致谢
 
-`kv_engine` 内部细节(跳表 / WAL / Compaction / BlockCache / 布隆过滤器)见 [FSSLI/kv_engine](https://github.com/FSSLI/kv_engine) 仓库与 `blog.myxingchen.xyz` 的 7 篇系列博客。RPC 框架细节见 [FSSLI/rpc_framework](https://github.com/FSSLI/rpc_framework)。
+`kv_engine` 内部细节(跳表 / WAL / Compaction / BlockCache / 布隆过滤器)见 [FSSLI/kv_engine](https://github.com/FSSLI/kv_engine) 仓库与 `blog.myxingchen.xyz` 的系列博客。RPC 框架细节见 [FSSLI/rpc_framework](https://github.com/FSSLI/rpc_framework)。
