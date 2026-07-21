@@ -1,0 +1,47 @@
+# Build outputs
+build/
+build-*/
+cmake-build-*/
+out/
+
+# CMake
+CMakeCache.txt
+CMakeFiles/
+CMakeScripts/
+cmake_install.cmake
+install_manifest.txt
+CTestTestfile.cmake
+_deps/
+Testing/
+
+# Make / Ninja
+Makefile
+*.make
+*.ninja
+.ninja_*
+
+# Object / dep files
+*.o
+*.obj
+*.a
+*.so
+*.dylib
+*.dll
+*.exe
+*.pdb
+
+# Editor / IDE
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# Protobuf generated (rebuilt by cmake)
+*.pb.cc
+*.pb.h
+
+# Temporary
+*.log
+*.tmp
+core
+core.*

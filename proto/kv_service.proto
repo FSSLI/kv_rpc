@@ -1,0 +1,48 @@
+syntax = "proto3";  // 语法版本,与 rpc_framework 的 rpc_service.proto 对齐
+
+// 独立 package:KV 引擎的 C++ namespace 是 kv,这里用 kvrpc 避免两侧符号混在一个命名空间
+package kvrpc;
+
+// 业务状态码:与 KV 引擎 kv::StatusCode 一一对应(顺序刻意保持一致)
+//
+// 为什么业务错误不直接用 RpcResponse.success / error_msg 表达?
+//   success 表达的是"框架层"成败(传输 / 分发 / 方法执行),
+//   "key 不存在"这类业务语义属于另一层,放在内层 proto 的 status 里——两层错误正交。
+//   面试官追问"NotFound 算不算 RPC 失败"时,这就是答案。
+enum StatusCode {
+    OK               = 0;  // 成功
+    NOT_FOUND        = 1;  // key 不存在(含被 Delete 之后)——正常业务语义,不是错误
+    CORRUPTION       = 2;  // 数据损坏
+    NOT_SUPPORTED    = 3;  // 不支持的操作
+    INVALID_ARGUMENT = 4;  // 参数非法
+    IO_ERROR         = 5;  // 底层 IO 错误
+}
+
+message GetRequest {
+    string key = 1;
+}
+
+message GetResponse {
+    StatusCode status = 1;
+    string value      = 2;  // 仅 status = OK 时有意义
+    string error_msg  = 3;  // 非 OK 时的可读信息(引擎 Status::ToString())
+}
+
+message PutRequest {
+    string key   = 1;
+    string value = 2;
+}
+
+message PutResponse {
+    StatusCode status = 1;
+    string error_msg  = 2;
+}
+
+message DeleteRequest {
+    string key = 1;
+}
+
+message DeleteResponse {
+    StatusCode status = 1;
+    string error_msg  = 2;
+}

@@ -1,0 +1,6 @@
+[submodule "third_party/rpc_framework"]
+	path = third_party/rpc_framework
+	url = https://github.com/FSSLI/rpc_framework.git
+[submodule "third_party/kv_engine"]
+	path = third_party/kv_engine
+	url = https://github.com/FSSLI/kv_engine.git
